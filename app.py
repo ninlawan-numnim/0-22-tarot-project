@@ -1,117 +1,86 @@
 import os
 import random
-import re
-from dotenv import load_dotenv
 from flask import Flask, request, abort, send_from_directory
+from dotenv import load_dotenv
 
 from linebot import LineBotApi, WebhookHandler
 from linebot.exceptions import InvalidSignatureError, LineBotApiError
 from linebot.models import (
-    MessageEvent,
-    TextMessage,
-    TextSendMessage,
-    ImageSendMessage,
-    QuickReply,
-    QuickReplyButton,
-    MessageAction,
+    MessageEvent, TextMessage, ImageMessage,
+    TextSendMessage, ImageSendMessage,
+    QuickReply, QuickReplyButton, MessageAction
 )
 
-from cards import TAROT_CARDS, BOOKING_MESSAGE
+from cards import CARDS, BOOKING_MESSAGE, DETAIL_MESSAGE
 
 load_dotenv()
 
-CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET", "").strip()
-CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN", "").strip()
-
-if not CHANNEL_SECRET or not CHANNEL_ACCESS_TOKEN:
-    raise RuntimeError(
-        "กรุณาตั้งค่า LINE_CHANNEL_SECRET และ LINE_CHANNEL_ACCESS_TOKEN ในไฟล์ .env ให้ครบก่อนรัน"
-    )
-
 app = Flask(__name__)
-line_bot_api = LineBotApi(CHANNEL_ACCESS_TOKEN)
-handler = WebhookHandler(CHANNEL_SECRET)
 
-IMG_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "img")
-THAI_DIGITS = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
+# ดึงค่าจาก Environment Variables บน Render
+LINE_CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN")
+LINE_CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET")
+ADMIN_USER_ID = os.getenv("ADMIN_USER_ID")
+BASE_URL = os.getenv(
+    "BASE_URL", "https://zero-22-tarot-project.onrender.com").rstrip("/")
 
-QUICK_REPLY_BUTTONS = QuickReply(
-    items=[
-        QuickReplyButton(
-            action=MessageAction(label="🔮 สุ่มไพ่ฟรี", text="สุ่มไพ่")
-        ),
-        QuickReplyButton(
-            action=MessageAction(label="✨ ดูราคา / จองคิว", text="ราคา")
-        ),
-    ]
-)
+line_bot_api = LineBotApi(LINE_CHANNEL_ACCESS_TOKEN)
+handler = WebhookHandler(LINE_CHANNEL_SECRET)
 
-NEGATIVE_WORDS = ["ไม่", "อย่า", "ไม่ต้อง", "หยุด", "พอแล้ว", "เลิก"]
-RANDOM_KEYWORDS = ["สุ่มไพ่", "เปิดไพ่", "ดูดวงฟรี", "เสี่ยงทาย", "สุ่ม"]
-BOOKING_KEYWORDS = ["ราคา", "จองคิว", "จอง",
-                    "แพ็กเกจ", "ค่าดู", "โปรโมชั่น", "เรทราคา"]
-GREETING_KEYWORDS = ["สวัสดี", "หวัดดี", "ดีครับ",
-                     "ดีค่ะ", "ดีจ้า", "ทักค่ะ", "ทักครับ", "hello", "hi"]
+# คำปฏิเสธ (บอทจะเงียบ)
+NEGATIVE_WORDS = ["ไม่", "อย่า", "หยุด", "พอ", "ยกเลิก", "ไม่เอา", "ไม่ต้อง"]
+
+# คำทักทาย
+GREETING_KEYWORDS = ["สวัสดี", "หวัดดี",
+                     "ดีค่ะ", "ดีครับ", "hello", "hi", "ทัก"]
 GREETING_MESSAGE = (
-    "สวัสดีค่ะ ยินดีต้อนรับสู่ 0 to 22 Tarot ✨\n\n"
-    "• กดปุ่ม '🔮 สุ่มไพ่ฟรี' หรือพิมพ์เลข 1-22 เพื่อสุ่มไพ่และดูคำแปลคร่าวๆ โดยระบบ\n"
-    "• กดปุ่ม '✨ ดูราคา / จองคิว' เพื่อดูแพ็กเกจที่เปิดไพ่และทำนายโดยแม่หมอ (คนจริง)\n\n"
-    "หากมีคำถามเพิ่มเติมพิมพ์ทิ้งไว้ได้เลยนะคะ เดี๋ยวแม่หมอเข้ามาตอบเองค่ะ"
+    "สวัสดีค่ะ ยินดีต้อนรับสู่ร้าน 0 to 22 Tarot ✨\n\n"
+    "🔮 พิมพ์ \"สุ่มไพ่\" หรือเลข 1-22 เพื่อสุ่มไพ่ประจำวันฟรี\n"
+    "📋 พิมพ์ \"รายละเอียด\" เพื่อดูว่าแต่ละแบบได้คำตอบยังไง\n"
+    "✨ พิมพ์ \"ราคา\" หรือ \"จองคิว\" เพื่อดูแพ็กเกจและแบบฟอร์มจอง\n\n"
+    "เลือกกดจากปุ่มด้านล่างได้เลยนะคะ"
 )
 
 
-def get_base_url() -> str:
-    """ดึงลิงก์ HTTPS ปัจจุบันอัตโนมัติ (รองรับทั้ง ngrok และตอนขึ้น Render/Railway)"""
-    host = request.headers.get("X-Forwarded-Host", request.host)
-    return f"https://{host}"
-
-
-def reply_with_menu(reply_token: str, text: str) -> None:
+def notify_admin(title, user_name, detail):
+    """ส่งแจ้งเตือนเข้า LINE ส่วนตัวแม่หมอ"""
+    if not ADMIN_USER_ID:
+        return
     try:
-        line_bot_api.reply_message(
-            reply_token,
-            TextSendMessage(text=text, quick_reply=QUICK_REPLY_BUTTONS),
-        )
-    except LineBotApiError as e:
-        app.logger.error(f"LINE API Error: {e}")
+        msg = f"🔔 {title}\n👤 ลูกค้า: {user_name}\n📝 รายละเอียด:\n{detail}"
+        line_bot_api.push_message(ADMIN_USER_ID, TextSendMessage(text=msg))
+    except Exception as e:
+        app.logger.error(f"Admin Notify Error: {e}")
 
 
-def reply_with_card(reply_token: str, card: dict) -> None:
-    """ส่งรูปไพ่ + คำทำนายคู่กันในครั้งเดียว"""
-    base_url = get_base_url()
-    image_url = f"{base_url}/img/{card['file']}"
-    message_text = (
-        f"{card['text']}\n\n"
-        "📌 แพ็กเกจฟรีจะเป็นการสุ่มไพ่และคำแปลคร่าวๆ โดยระบบนะคะ\n"
-        "ถ้าอยากให้แม่หมอเปิดไพ่และทำนายเจาะลึกโดยคนจริง กดปุ่ม 'ดูราคา / จองคิว' ด้านล่างได้เลยค่ะ 🔮"
-    )
+def get_main_quick_reply():
+    """ปุ่มเมนูหลักด้านล่างแชท"""
+    return QuickReply(items=[
+        QuickReplyButton(action=MessageAction(
+            label="สุ่มไพ่ฟรี", text="สุ่มไพ่")),
+        QuickReplyButton(action=MessageAction(
+            label="รายละเอียดแพ็กเกจ", text="รายละเอียด")),
+        QuickReplyButton(action=MessageAction(
+            label="ดูราคา / จองคิว", text="ราคา")),
+    ])
+
+
+def get_user_display_name(user_id):
     try:
-        line_bot_api.reply_message(
-            reply_token,
-            [
-                ImageSendMessage(
-                    original_content_url=image_url,
-                    preview_image_url=image_url,
-                ),
-                TextSendMessage(
-                    text=message_text,
-                    quick_reply=QUICK_REPLY_BUTTONS,
-                ),
-            ],
-        )
-    except LineBotApiError as e:
-        app.logger.error(f"LINE API Error: {e}")
+        profile = line_bot_api.get_profile(user_id)
+        return profile.display_name
+    except Exception:
+        return "ลูกค้า"
 
 
-@app.route("/", methods=["GET"])
+@app.route("/", methods=["GET", "HEAD"])
 def health_check():
     return "0 to 22 Tarot Bot is running!", 200
 
 
-@app.route("/img/<path:filename>", methods=["GET"])
-def serve_card_image(filename):
-    """เปิดให้ LINE ดึงรูปไพ่จากโฟลเดอร์ img ได้"""
-    return send_from_directory(IMG_FOLDER, filename)
+@app.route("/img/<path:filename>")
+def serve_image(filename):
+    return send_from_directory("img", filename)
 
 
 @app.route("/callback", methods=["POST"])
@@ -122,60 +91,100 @@ def callback():
     try:
         handler.handle(body, signature)
     except InvalidSignatureError:
-        app.logger.warning(
-            "Invalid signature. ตรวจสอบ LINE_CHANNEL_SECRET ใน .env")
         abort(400)
+    except LineBotApiError as e:
+        app.logger.error(f"LINE API Error: {e}")
 
     return "OK", 200
 
 
 @handler.add(MessageEvent, message=TextMessage)
 def handle_message(event):
-    raw_text = event.message.text or ""
-    text = raw_text.strip()
+    user_msg = event.message.text.strip()
+    user_msg_lower = user_msg.lower()
 
-    if not text:
+    # 1. ดักคำที่เกี่ยวกับการจองคิว/แจ้งโอน (เด้งแจ้งเตือนแม่หมอทันที)
+    booking_keywords = ["โอนแล้ว", "แจ้งโอน", "ส่งสลิป",
+                        "ชื่อเล่น", "แพ็กเกจ", "คอนเฟิร์มคิว"]
+    if any(word in user_msg for word in booking_keywords):
+        user_name = get_user_display_name(event.source.user_id)
+        notify_admin("มีข้อความจองคิว/แจ้งโอน!", user_name, user_msg)
+
+        reply_text = (
+            "ได้รับข้อมูลเรียบร้อยแล้วนะคะ ✨\n"
+            "แม่หมอได้รับแจ้งเตือนแล้ว เดี๋ยวเข้ามาตรวจสอบและคอนเฟิร์มคิวให้ภายใน 24 ชม. ค่ะ\n\n"
+            "หากมีคำถามเพิ่มเติม สามารถพิมพ์ทิ้งไว้ได้เลยนะคะ"
+        )
+        line_bot_api.reply_message(
+            event.reply_token, TextSendMessage(text=reply_text))
         return
 
-    # 1. ดักคำปฏิเสธก่อนเสมอ (บอทจะเงียบสนิท)
-    if any(word in text for word in NEGATIVE_WORDS):
+    # 2. ดักคำปฏิเสธ (บอทเงียบ)
+    if any(word in user_msg for word in NEGATIVE_WORDS):
         return
 
-    # 2. เช็กกรณีลูกค้าพิมพ์ตัวเลข 1-22 (กิมมิค: พิมพ์เลขไหนก็สุ่มจากทั้ง 78 ใบ!)
-    normalized_text = text.translate(THAI_DIGITS)
-    if re.fullmatch(r"-?\d+", normalized_text):
-        num = int(normalized_text)
-        if 1 <= num <= 22:
-            card = random.choice(TAROT_CARDS)
-            reply_with_card(event.reply_token, card)
-        else:
-            reply_with_menu(
-                event.reply_token,
-                "กรุณาพิมพ์เลข 1 ถึง 22 นะคะ หรือพิมพ์ 'สุ่มไพ่' ให้บอทสุ่มให้ได้เลยค่ะ ✨",
-            )
+    # 3. ดักคำสอบถามรายละเอียดแพ็กเกจ
+    detail_keywords = ["รายละเอียด", "ต่างกันยังไง",
+                       "รีวิว", "ได้อะไรบ้าง", "อธิบาย", "ดูแบบไหนดี"]
+    if any(word in user_msg for word in detail_keywords):
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text=DETAIL_MESSAGE,
+                            quick_reply=get_main_quick_reply())
+        )
         return
 
-    # 3. เช็กคำสั่งสุ่มไพ่
-    if any(keyword in text for keyword in RANDOM_KEYWORDS):
-        card = random.choice(TAROT_CARDS)
-        reply_with_card(event.reply_token, card)
+    # 4. ดักคำขอดูราคา / จองคิว
+    if any(word in user_msg for word in ["ราคา", "จองคิว", "จอง", "เรทราคา", "คิว"]):
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text=BOOKING_MESSAGE,
+                            quick_reply=get_main_quick_reply())
+        )
         return
 
-    # 4. เช็กคำสั่งดูราคา / จองคิว
-    if any(keyword in text for keyword in BOOKING_KEYWORDS):
-        reply_with_menu(event.reply_token, BOOKING_MESSAGE)
+    # 5. สุ่มไพ่ (พิมพ์ "สุ่มไพ่" หรือเลข 1-22)
+    is_number_1_to_22 = user_msg.isdigit() and 1 <= int(user_msg) <= 22
+    if user_msg == "สุ่มไพ่" or is_number_1_to_22:
+        card = random.choice(CARDS)
+        img_url = f"{BASE_URL}/img/{card['file']}"
+        text_reply = f"🃏 ไพ่ที่คุณได้คือ: {card['name']}\n\n{card['meaning']}"
+
+        line_bot_api.reply_message(
+            event.reply_token,
+            [
+                ImageSendMessage(original_content_url=img_url,
+                                 preview_image_url=img_url),
+                TextSendMessage(text=text_reply,
+                                quick_reply=get_main_quick_reply())
+            ]
+        )
         return
 
-    # 5. เช็กคำทักทาย (รองรับตัวพิมพ์เล็ก-ใหญ่สำหรับ hi/hello)
-    text_lower = text.lower()
-    if any(keyword in text_lower for keyword in GREETING_KEYWORDS):
-        reply_with_menu(event.reply_token, GREETING_MESSAGE)
+    # 6. คำทักทาย
+    if any(word in user_msg_lower for word in GREETING_KEYWORDS):
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text=GREETING_MESSAGE,
+                            quick_reply=get_main_quick_reply())
+        )
         return
 
-    # 6. ข้อความอื่นๆ (เช่น ลูกค้าพิมพ์เล่าปัญหาหรือสอบถามนอกเหนือคำสั่ง)
-    # ปล่อยผ่านเงียบๆ เพื่อไม่ให้บอทตอบมั่ว และให้แม่หมอเข้ามาอ่าน/ตอบเองในแชท LINE OA
+
+@handler.add(MessageEvent, message=ImageMessage)
+def handle_image(event):
+    """ดักเวลามีลูกค้าส่งรูปภาพ (สลิปโอนเงิน)"""
+    user_name = get_user_display_name(event.source.user_id)
+    notify_admin(
+        "มีลูกค้าส่งรูปภาพ (อาจเป็นสลิปโอนเงิน)!",
+        user_name,
+        "กรุณาเข้าไปตรวจสอบรูปใน LINE OA Manager ค่ะ"
+    )
+    reply_text = "ได้รับรูปภาพแล้วนะคะ เดี๋ยวแม่หมอเข้ามาตรวจสอบให้ภายใน 24 ชม. ค่ะ ✨"
+    line_bot_api.reply_message(
+        event.reply_token, TextSendMessage(text=reply_text))
 
 
 if __name__ == "__main__":
-    port = int(os.getenv("PORT", 5000))
+    port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
