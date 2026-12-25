@@ -12,7 +12,7 @@ from linebot.models import (
     QuickReply, QuickReplyButton, MessageAction
 )
 
-from cards import TAROT_CARDS, BOOKING_MESSAGE, DETAIL_MESSAGE
+from cards import TAROT_CARDS, PRICE_MESSAGE, BOOKING_MESSAGE, DETAIL_MESSAGE
 
 load_dotenv()
 
@@ -39,7 +39,8 @@ GREETING_MESSAGE = (
     "สวัสดีค่ะ ยินดีต้อนรับสู่ร้าน 0 to 22 Tarot ✨\n\n"
     "🔮 พิมพ์ \"สุ่มไพ่\" หรือเลข 1-22 เพื่อสุ่มไพ่ประจำวันฟรี\n"
     "📋 พิมพ์ \"รายละเอียด\" เพื่อดูว่าแต่ละแบบได้คำตอบยังไง\n"
-    "✨ พิมพ์ \"ราคา\" หรือ \"จองคิว\" เพื่อดูแพ็กเกจและแบบฟอร์มจอง\n\n"
+    "💰 พิมพ์ \"ราคา\" เพื่อดูเรทราคาแพ็กเกจ\n"
+    "📝 พิมพ์ \"จองคิว\" เพื่อรับแบบฟอร์มและช่องทางโอนเงิน\n\n"
     "เลือกกดจากปุ่มด้านล่างได้เลยนะคะ"
 )
 
@@ -68,14 +69,15 @@ def notify_admin(title, user_name, detail):
 
 
 def get_main_quick_reply():
-    """ปุ่มเมนูหลักด้านล่างแชท"""
+    """ปุ่มเมนูหลักด้านล่างแชท (แยกดูราคากับจองคิว)"""
     return QuickReply(items=[
         QuickReplyButton(action=MessageAction(
             label="สุ่มไพ่ฟรี", text="สุ่มไพ่")),
         QuickReplyButton(action=MessageAction(
             label="รายละเอียดแพ็กเกจ", text="รายละเอียด")),
+        QuickReplyButton(action=MessageAction(label="ดูราคา", text="ราคา")),
         QuickReplyButton(action=MessageAction(
-            label="ดูราคา / จองคิว", text="ราคา")),
+            label="จองคิวเลย", text="จองคิว")),
     ])
 
 
@@ -126,7 +128,7 @@ def handle_message(event):
 
         reply_text = (
             "ได้รับข้อมูลเรียบร้อยแล้วนะคะ ✨\n"
-            "แม่หมอได้รับแจ้งเตือนแล้ว เดี๋ยวเข้ามาตรวจสอบและคอนเฟิร์มคิวให้ภายใน 24 ชม. ค่ะ\n\n"
+            "แม่หมอได้รับแจ้งเตือนแล้ว จะรีบเข้ามาตรวจสอบและตอบกลับโดยเร็วที่สุดค่ะ\n\n"
             "หากมีคำถามเพิ่มเติม สามารถพิมพ์ทิ้งไว้ได้เลยนะคะ"
         )
         line_bot_api.reply_message(
@@ -148,12 +150,20 @@ def handle_message(event):
         )
         return
 
-    # 4. ดักคำขอดูราคา / จองคิว
-    if any(word in user_msg for word in ["ราคา", "จองคิว", "จอง", "เรทราคา", "คิว"]):
+    # 4.1 ดักคำขอดูราคา
+    if any(word in user_msg for word in ["ราคา", "เรทราคา", "เท่าไหร่", "กี่บาท"]):
         line_bot_api.reply_message(
             event.reply_token,
-            TextSendMessage(text=BOOKING_MESSAGE,
+            TextSendMessage(text=PRICE_MESSAGE,
                             quick_reply=get_main_quick_reply())
+        )
+        return
+
+    # 4.2 ดักคำขอจองคิว (ส่งแบบฟอร์ม + พร้อมเพย์)
+    if any(word in user_msg for word in ["จองคิว", "จอง", "คิว"]):
+        line_bot_api.reply_message(
+            event.reply_token,
+            TextSendMessage(text=BOOKING_MESSAGE)
         )
         return
 
@@ -194,7 +204,7 @@ def handle_image(event):
         user_name,
         "กรุณาเข้าไปตรวจสอบรูปใน LINE OA Manager ค่ะ"
     )
-    reply_text = "ได้รับรูปภาพแล้วนะคะ เดี๋ยวแม่หมอเข้ามาตรวจสอบให้ภายใน 24 ชม. ค่ะ ✨"
+    reply_text = "ได้รับรูปภาพแล้วนะคะ เดี๋ยวแม่หมอเข้ามาเช็กสลิปและคอนเฟิร์มคิวให้โดยเร็วที่สุดค่ะ ✨"
     line_bot_api.reply_message(
         event.reply_token, TextSendMessage(text=reply_text))
 
