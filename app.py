@@ -1,5 +1,6 @@
 import os
 import random
+import requests
 from flask import Flask, request, abort, send_from_directory
 from dotenv import load_dotenv
 
@@ -21,6 +22,7 @@ app = Flask(__name__)
 LINE_CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN")
 LINE_CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET")
 ADMIN_USER_ID = os.getenv("ADMIN_USER_ID")
+GOOGLE_SHEET_WEBHOOK = os.getenv("GOOGLE_SHEET_WEBHOOK")
 BASE_URL = os.getenv(
     "BASE_URL", "https://zero-22-tarot-project.onrender.com").rstrip("/")
 
@@ -43,14 +45,26 @@ GREETING_MESSAGE = (
 
 
 def notify_admin(title, user_name, detail):
-    """ส่งแจ้งเตือนเข้า LINE ส่วนตัวแม่หมอ"""
-    if not ADMIN_USER_ID:
-        return
-    try:
-        msg = f"🔔 {title}\n👤 ลูกค้า: {user_name}\n📝 รายละเอียด:\n{detail}"
-        line_bot_api.push_message(ADMIN_USER_ID, TextSendMessage(text=msg))
-    except Exception as e:
-        app.logger.error(f"Admin Notify Error: {e}")
+    """ส่งแจ้งเตือนเข้า LINE ส่วนตัวแม่หมอ และบันทึกลง Google Sheet (แท็บ คิวจอง)"""
+    # 1. ส่งแจ้งเตือนเข้า LINE ส่วนตัว
+    if ADMIN_USER_ID:
+        try:
+            msg = f"🔔 {title}\n👤 ลูกค้า: {user_name}\n📝 รายละเอียด:\n{detail}"
+            line_bot_api.push_message(ADMIN_USER_ID, TextSendMessage(text=msg))
+        except Exception as e:
+            app.logger.error(f"Admin Notify Error: {e}")
+
+    # 2. บันทึกลง Google Sheet
+    if GOOGLE_SHEET_WEBHOOK:
+        try:
+            payload = {
+                "user_name": user_name,
+                "type": title,
+                "detail": detail
+            }
+            requests.post(GOOGLE_SHEET_WEBHOOK, json=payload, timeout=5)
+        except Exception as e:
+            app.logger.error(f"Google Sheet Error: {e}")
 
 
 def get_main_quick_reply():
@@ -103,7 +117,7 @@ def handle_message(event):
     user_msg = event.message.text.strip()
     user_msg_lower = user_msg.lower()
 
-    # 1. ดักคำที่เกี่ยวกับการจองคิว/แจ้งโอน (เด้งแจ้งเตือนแม่หมอทันที)
+    # 1. ดักคำที่เกี่ยวกับการจองคิว/แจ้งโอน (แจ้งเตือนแม่หมอ + ลง Google Sheet)
     booking_keywords = ["โอนแล้ว", "แจ้งโอน", "ส่งสลิป",
                         "ชื่อเล่น", "แพ็กเกจ", "คอนเฟิร์มคิว"]
     if any(word in user_msg for word in booking_keywords):
