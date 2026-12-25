@@ -12,7 +12,7 @@ from linebot.models import (
     QuickReply, QuickReplyButton, MessageAction
 )
 
-from cards import CARDS, BOOKING_MESSAGE, DETAIL_MESSAGE
+from cards import TAROT_CARDS, BOOKING_MESSAGE, DETAIL_MESSAGE
 
 load_dotenv()
 
@@ -160,9 +160,9 @@ def handle_message(event):
     # 5. สุ่มไพ่ (พิมพ์ "สุ่มไพ่" หรือเลข 1-22)
     is_number_1_to_22 = user_msg.isdigit() and 1 <= int(user_msg) <= 22
     if user_msg == "สุ่มไพ่" or is_number_1_to_22:
-        card = random.choice(CARDS)
+        card = random.choice(TAROT_CARDS)
         img_url = f"{BASE_URL}/img/{card['file']}"
-        text_reply = f"🃏 ไพ่ที่คุณได้คือ: {card['name']}\n\n{card['meaning']}"
+        text_reply = card["text"]
 
         line_bot_api.reply_message(
             event.reply_token,

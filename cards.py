@@ -1,181 +1,114 @@
-import os
-import random
-import requests
-from flask import Flask, request, abort, send_from_directory
-from dotenv import load_dotenv
+TAROT_CARDS = [
+    # --- Major Arcana (M_0 - M_21) ---
+    {"file": "M_0.jpg", "text": "✨ 0 The Fool\nวันนี้ลองปล่อยใจให้โล่งๆ เปิดรับสิ่งใหม่ที่เข้ามาแบบไม่ต้องคิดเยอะค่ะ บางทีเรื่องดีๆ ก็เริ่มจากก้าวแรกที่ไม่ได้วางแผนไว้"},
+    {"file": "M_1.jpg", "text": "✨ I The Magician\nของครบ มือพร้อม ใจพร้อม! วันนี้คุณมีศักยภาพพอจะเปลี่ยนไอเดียให้เป็นเรื่องจริงได้ ลงมือทำได้เลยค่ะ"},
+    {"file": "M_2.jpg", "text": "✨ II The High Priestess\nเชื่อเซนส์ตัวเองให้มากหน่อยนะคะวันนี้ อะไรที่ยังคลุมเครือไม่ต้องรีบเค้น เดี๋ยวความจริงจะค่อยๆ ชัดขึ้นเอง"},
+    {"file": "M_3.jpg", "text": "✨ III The Empress\nพลังงานละมุนมากค่ะวันนี้ เหมาะกับการดูแลตัวเอง ทำสิ่งที่รัก แล้วเสน่ห์ความสบายใจของคุณจะดึงดูดเรื่องดีๆ เข้ามา"},
+    {"file": "M_4.jpg", "text": "✨ IV The Emperor\nถึงเวลาจัดระเบียบชีวิตและตั้งขอบเขตให้ชัดค่ะ วางแผนเป็นขั้นเป็นตอนแล้วทุกอย่างจะอยู่ในการควบคุมของคุณ"},
+    {"file": "M_5.jpg", "text": "✨ V The Hierophant\nถ้ายังลังเล ลองปรึกษาผู้ใหญ่หรือคนที่มีประสบการณ์มากกว่าดูค่ะ คำแนะนำดีๆ จะช่วยให้เห็นทางออกชัดขึ้น"},
+    {"file": "M_6.jpg", "text": "✨ VI The Lovers\nวันนี้มีเรื่องให้ต้องเลือกด้วยหัวใจ ความสัมพันธ์หรือการตัดสินใจสำคัญกำลังรอให้คุณซื่อสัตย์กับความรู้สึกตัวเองค่ะ"},
+    {"file": "M_7.jpg", "text": "✨ VII The Chariot\nลุยไปข้างหน้าเลยค่ะ! คุมสติและโฟกัสเป้าหมายให้มั่น ต่อให้มีอุปสรรคเล็กน้อยคุณก็พุ่งผ่านไปได้แน่นอน"},
+    {"file": "M_8.jpg", "text": "✨ VIII Strength\nใช้ความนิ่งและความอ่อนโยนสยบสถานการณ์ตึงเครียดค่ะ คุณรับมือได้เก่งและแข็งแกร่งกว่าที่ตัวเองคิดเยอะเลย"},
+    {"file": "M_9.jpg", "text": "✨ IX The Hermit\nลองถอยออกมาอยู่กับตัวเองเงียบๆ สักพักนะคะ พักรับเรื่องคนอื่นบ้าง แล้วคำตอบที่ตามหาจะชัดขึ้นในใจเอง"},
+    {"file": "M_10.jpg", "text": "✨ X Wheel of Fortune\nจังหวะชีวิตกำลังหมุนเปลี่ยนไปในทางใหม่ๆ เปิดใจรับโอกาสที่เข้ามาโดยไม่คาดคิดนะคะ โชคกำลังเข้าข้างแล้ว"},
+    {"file": "M_11.jpg", "text": "✨ XI Justice\nวันนี้ต้องใช้เหตุผลนำอารมณ์ค่ะ ตัดสินใจให้แฟร์กับทั้งตัวเองและคนอื่น อะไรที่ทำไว้ดีผลลัพธ์จะออกมาสมน้ำสมเนื้อ"},
+    {"file": "M_12.jpg", "text": "✨ XII The Hanged Man\nถ้าอะไรยังตื้อๆ ไม่ขยับ อย่าเพิ่งฝืนค่ะ ลองหยุดพักแล้วเปลี่ยนมุมมองใหม่ เดี๋ยวจะเห็นทางที่ง่ายกว่าเดิม"},
+    {"file": "M_13.jpg", "text": "✨ XIII Death\nถึงเวลาปล่อยของเก่าที่ไม่เวิร์กแล้วจริงๆ ค่ะ จบเพื่อเริ่มใหม่ที่ดีกว่า เบากว่า และตรงใจคุณมากกว่าเดิม"},
+    {"file": "M_14.jpg", "text": "✨ XIV Temperance\nไม่ต้องรีบร้อนค่ะวันนี้ ค่อยๆ ปรับจูนหาจุดตรงกลางให้ลงตัว ความพอดีจะพาทุกอย่างเดินหน้าไปอย่างราบรื่น"},
+    {"file": "M_15.jpg", "text": "✨ XV The Devil\nเช็กตัวเองนิดนึงนะคะ ว่ากำลังยึดติดกับอะไรที่รู้ว่าเหนื่อยแต่ยังไม่ยอมปล่อยหรือเปล่า ดึงสติกลับมาดูแลใจตัวเองค่ะ"},
+    {"file": "M_16.jpg", "text": "✨ XVI The Tower\nอาจมีเรื่องเซอร์ไพรส์หรือการเปลี่ยนแปลงกะทันหันเข้ามา ตั้งสติให้ดีนะคะ สิ่งที่พังไปจะเปิดทางให้โครงสร้างใหม่ที่แข็งแรงกว่า"},
+    {"file": "M_17.jpg", "text": "✨ XVII The Star\nแสงสว่างมาแล้วค่ะ เป็นวันของการเยียวยาและความหวัง สิ่งที่คุณตั้งใจและอดทนรอมีโอกาสค่อยๆ เป็นจริงแล้ว"},
+    {"file": "M_18.jpg", "text": "✨ XVIII The Moon\nช่วงนี้อาจมีเรื่องให้คิดมากหรือข้อมูลยังไม่ครบค่ะ อย่าเพิ่งด่วนตัดสินใจจากความกังวล รอให้หมอกจางอีกนิดนะคะ"},
+    {"file": "M_19.jpg", "text": "✨ XIX The Sun\nสดใสมากค่ะวันนี้! พลังงานบวก ความชัดเจน และข่าวดีกำลังส่องมาที่คุณ ทำอะไรก็ราบรื่นและมีรอยยิ้ม"},
+    {"file": "M_20.jpg", "text": "✨ XX Judgement\nถึงเวลาตื่นรู้และทบทวนที่ผ่านมาค่ะ ให้อภัยตัวเองกับเรื่องเก่าๆ แล้วพร้อมรับโอกาสครั้งใหม่ที่กำลังเรียกหาคุณ"},
+    {"file": "M_21.jpg", "text": "✨ XXI The World\nสมบูรณ์แบบค่ะ! งานหรือเป้าหมายที่ทำมาจะจบลงอย่างสวยงาม พร้อมให้คุณก้าวสู่บทใหม่ที่ยิ่งใหญ่กว่าเดิม"},
 
-from linebot import LineBotApi, WebhookHandler
-from linebot.exceptions import InvalidSignatureError, LineBotApiError
-from linebot.models import (
-    MessageEvent, TextMessage, ImageMessage,
-    TextSendMessage, ImageSendMessage,
-    QuickReply, QuickReplyButton, MessageAction
+    # --- Wands / ไม้เท้า (1_w - k_w) ---
+    {"file": "1_w.jpg", "text": "🔥 Ace of Wands\nไฟกำลังมา! มีไอเดียใหม่หรืองานใหม่ที่น่าตื่นเต้นเข้ามา รีบคว้าโอกาสแล้วเริ่มก้าวแรกเลยค่ะ"},
+    {"file": "2_w.jpg", "text": "🔥 Two of Wands\nเริ่มมองการณ์ไกลและวางแผนอนาคตแล้วค่ะ ลองชั่งใจระหว่างเซฟโซนกับก้าวใหม่ที่ท้าทายกว่า"},
+    {"file": "3_w.jpg", "text": "🔥 Three of Wands\nสิ่งที่ลงทุนลงแรงไปกำลังออกดอกออกผล ขยายมุมมองออกไปอีกนิด ข่าวดีจากที่ไกลๆ กำลังมาค่ะ"},
+    {"file": "4_w.jpg", "text": "🔥 Four of Wands\nวันแห่งความสบายใจและเฉลิมฉลองเล็กๆ ค่ะ งานราบรื่น บรรยากาศรอบตัวอบอุ่นและมั่นคงดีมาก"},
+    {"file": "5_w.jpg", "text": "🔥 Five of Wands\nอาจมีความคิดเห็นไม่ตรงกันหรือเรื่องจุกจิกให้หงุดหงิดนิดหน่อย ใจเย็นๆ แล้วโฟกัสทางออกร่วมกันนะคะ"},
+    {"file": "6_w.jpg", "text": "🔥 Six of Wands\nความพยายามของคุณมีคนเห็นแล้วค่ะ วันนี้มีเกณฑ์ได้คำชม ได้รับการยอมรับ หรือชนะใจคนรอบข้าง"},
+    {"file": "7_w.jpg", "text": "🔥 Seven of Wands\nอาจต้องยืนหยัดปกป้องจุดยืนของตัวเองค่ะ ไม่ต้องยอมถอยถ้ามั่นใจว่าสิ่งที่ทำอยู่ถูกต้องแล้ว"},
+    {"file": "8_w.jpg", "text": "🔥 Eight of Wands\nทุกอย่างเดินหน้าไวมากค่ะวันนี้ เตรียมตัวรับข่าวสาร ข้อความ หรือดีลที่ติดต่อเข้ามาแบบรัวๆ"},
+    {"file": "9_w.jpg", "text": "🔥 Nine of Wands\nรู้ว่าเหนื่อยแล้วค่ะ แต่ฮึดอีกนิดเดียวนะ ใกล้ถึงเส้นชัยแล้ว การ์ดไม่ตก ระวังเรื่องเดิมซ้ำๆ ก็พอ"},
+    {"file": "10_w.jpg", "text": "🔥 Ten of Wands\nแบกทุกอย่างไว้คนเดียวหนักเกินไปแล้วค่ะ ลองปล่อยบางเรื่องหรือแบ่งงานให้คนอื่นช่วยบ้างนะคะ"},
+    {"file": "p_w.jpg", "text": "🔥 Page of Wands\nมีเรื่องชวนให้ตื่นเต้นหรือข่าวดีเล็กๆ เข้ามาค่ะ เปิดใจเรียนรู้สิ่งใหม่ด้วยความสนุกเหมือนเดิม"},
+    {"file": "kn_w.jpg", "text": "🔥 Knight of Wands\nพลังงานพุ่งแรงมากค่ะวันนี้ อยากทำอะไรลุยเลย แต่อย่าลืมเบรกคิดรอบคอบนิดนึงจะได้ไม่พลาด"},
+    {"file": "q_w.jpg", "text": "🔥 Queen of Wands\nออร่าความมั่นใจโดดเด่นสุดๆ ค่ะ เป็นตัวของตัวเองให้เต็มที่ แล้วเสน่ห์จะดึงดูดโอกาสดีๆ มาเอง"},
+    {"file": "k_w.jpg", "text": "🔥 King of Wands\nภาวะผู้นำมาเต็มค่ะ วันนี้เหมาะกับการตัดสินใจเรื่องใหญ่และคุมทิศทางโปรเจกต์ด้วยวิสัยทัศน์ของคุณ"},
+
+    # --- Cups / ถ้วย (1_c - k_c) ---
+    {"file": "1_c.jpg", "text": "💧 Ace of Cups\nหัวใจพองโตค่ะวันนี้ มีเกณฑ์ได้รับความรู้สึกดีๆ มิตรภาพใหม่ หรือความสบายใจที่เติมเต็มพลังงานให้คุณ"},
+    {"file": "2_c.jpg", "text": "💧 Two of Cups\nความสัมพันธ์ลงตัวมากค่ะ คุยกันรู้เรื่อง เข้าใจกันดีทั้งเรื่องความรัก การงาน และคนรอบข้าง"},
+    {"file": "3_c.jpg", "text": "💧 Three of Cups\nมีเกณฑ์ได้นัดเจอเพื่อน คุยเล่นคลายเครียด หรือมีข่าวดีเล็กๆ ให้ยิ้มได้ตลอดวันค่ะ"},
+    {"file": "4_c.jpg", "text": "💧 Four of Cups\nวันนี้อาจจะเบื่อๆ เหนื่อยใจ ไม่อยากคุยกับใคร พักผ่อนชาร์จพลังก่อน แล้วอย่าลืมมองโอกาสดีๆ ที่วางอยู่ตรงหน้านะคะ"},
+    {"file": "5_c.jpg", "text": "💧 Five of Cups\nอย่ามัวแต่มองสิ่งที่พลาดไปค่ะ หันกลับมาดูสิ่งดีๆ ที่ยังเหลืออยู่ข้างหลังคุณ พร้อมก้าวต่อได้แล้วนะ"},
+    {"file": "6_c.jpg", "text": "💧 Six of Cups\nกลิ่นอายความหลังกลับมาค่ะ อาจมีคนเก่าทักมา หรือได้นึกถึงเรื่องเก่าๆ ที่ทำให้ใจฟูและอบอุ่น"},
+    {"file": "7_c.jpg", "text": "💧 Seven of Cups\nตัวเลือกเยอะจนเลือกไม่ถูก! อย่าเพิ่งเคลิ้มตามภาพฝัน ลองคัดเอาอันที่จับต้องได้จริงมาก่อนนะคะ"},
+    {"file": "8_c.jpg", "text": "💧 Eight of Cups\nถึงเวลาเดินออกจากจุดที่ใจไม่ได้รู้สึกเติมเต็มแล้วค่ะ การปล่อยวางวันนี้จะพาคุณไปเจอสิ่งที่ดีกว่า"},
+    {"file": "9_c.jpg", "text": "💧 Nine of Cups\nอิ่มอกอิ่มใจสุดๆ ค่ะ สิ่งที่หวังไว้กำลังเป็นไปตามใจต้องการ อนุญาตให้ตัวเองได้ภูมิใจกับชีวิตบ้างนะ"},
+    {"file": "10_c.jpg", "text": "💧 Ten of Cups\nบรรยากาศอบอุ่นและแฮปปี้มากค่ะ ความสัมพันธ์กับคนใกล้ชิดหรือครอบครัวราบรื่น เติมพลังใจได้เต็มร้อย"},
+    {"file": "p_c.jpg", "text": "💧 Page of Cups\nอาจมีข้อความน่ารักๆ คำขอโทษ หรือไอเดียสร้างสรรค์แวบเข้ามาในใจค่ะ เปิดรับความอ่อนโยนของวันนี้"},
+    {"file": "kn_c.jpg", "text": "💧 Knight of Cups\nพลังงานโรแมนติกและสุภาพมากค่ะ มีเกณฑ์เจอคนใจดีเข้ามาคุย หรือได้ทำตามสิ่งที่หัวใจเรียกร้อง"},
+    {"file": "q_c.jpg", "text": "💧 Queen of Cups\nวันนี้เซนส์แม่นและเข้าใจความรู้สึกคนอื่นดีมาก แต่อย่าลืมเว้นพื้นที่ไว้ใจดีกับตัวเองด้วยนะคะ"},
+    {"file": "k_c.jpg", "text": "💧 King of Cups\nคุมอารมณ์ได้นิ่งและผู้ใหญ่มากค่ะ ต่อให้เจอเรื่องชวนหงุดหงิด คุณก็จัดการได้ด้วยความเข้าใจและสติ"},
+
+    # --- Swords / ดาบ (1_s - k_s) ---
+    {"file": "1_s.jpg", "text": "⚔️ Ace of Swords\nความชัดเจนมาแล้วค่ะ! ปมที่เคยสงสัยจะเคลียร์ขึ้น เหมาะกับการตัดสินใจแบบเด็ดขาดด้วยเหตุผล"},
+    {"file": "2_s.jpg", "text": "⚔️ Two of Swords\nยังลังเลไม่รู้จะไปทางไหนใช่ไหมคะ ลองถอดผ้าปิดตา ยอมรับความจริงตรงหน้าแล้วจะตัดสินใจได้ง่ายขึ้น"},
+    {"file": "3_s.jpg", "text": "⚔️ Three of Swords\nถ้ามีเรื่องให้เสียใจหรือคำพูดที่บาดใจ อนุญาตให้ตัวเองรู้สึกเศร้าได้แป๊บนึงนะคะ แล้วค่อยๆ เยียวยาตัวเอง"},
+    {"file": "4_s.jpg", "text": "⚔️ Four of Swords\nพักเถอะค่ะ! ร่างกายและสมองต้องการการชาร์จแบต หยุดคิดเรื่องงานสักพักแล้วทุกอย่างจะดีขึ้น"},
+    {"file": "5_s.jpg", "text": "⚔️ Five of Swords\nบางเรื่องชนะไปก็ไม่ได้แปลว่าสบายใจค่ะ เลี่ยงการปะทะที่ไม่จำเป็นแล้วเก็บพลังงานไว้ให้ตัวเองดีกว่า"},
+    {"file": "6_s.jpg", "text": "⚔️ Six of Swords\nกำลังจะผ่านช่วงวุ่นวายไปแล้วค่ะ ถึงจะยังไม่ร้อยเปอร์เซ็นต์ แต่ทิศทางข้างหน้าสงบและดีขึ้นแน่นอน"},
+    {"file": "7_s.jpg", "text": "⚔️ Seven of Swords\nวันนี้ระวังเรื่องไม่ตรงไปตรงมา หรือใครที่อาจพูดความจริงไม่หมดค่ะ เชื่อข้อมูลที่ตรวจสอบได้ดีกว่า"},
+    {"file": "8_s.jpg", "text": "⚔️ Eight of Swords\nคุณไม่ได้ติดกับดักจริงๆ นะคะ แค่ความกังวลในหัวทำให้ไม่กล้าขยับ ลองค่อยๆ ถอยมามองใหม่จะเห็นทางออก"},
+    {"file": "9_s.jpg", "text": "⚔️ Nine of Swords\nคิดมากจนนอนไม่หลับหรือเปล่าคะ เรื่องที่กังวลอยู่ไม่ได้น่ากลัวเท่าที่คิดในหัวหรอก วางลงแล้วพักผ่อนนะ"},
+    {"file": "10_s.jpg", "text": "⚔️ Ten of Swords\nเหนื่อยสุดๆ และจบลงตรงนี้แล้วค่ะ ข้อดีคือมันจะไม่แย่ไปกว่านี้อีกแล้ว เตรียมรอฟ้าสว่างได้เลย"},
+    {"file": "p_s.jpg", "text": "⚔️ Page of Swords\nสมองไว ช่างสังเกตสุดๆ ค่ะวันนี้ เหมาะกับการหาข้อมูลเพิ่ม แต่ระวังคำพูดที่ตรงเกินไปนิดนึงนะคะ"},
+    {"file": "kn_s.jpg", "text": "⚔️ Knight of Swords\nจะทำอะไรรีบพุ่งชนมากค่ะวันนี้ ดีที่ทำงานไว แต่เบรกเช็กรายละเอียดก่อนส่งสักรอบจะเพอร์เฟกต์เลย"},
+    {"file": "q_s.jpg", "text": "⚔️ Queen of Swords\nฉลาด เฉียบคม และตรงไปตรงมาค่ะ วันนี้เหมาะกับการเคลียร์ปัญหาและตั้งขอบเขตให้ชัด"},
+    {"file": "k_s.jpg", "text": "⚔️ King of Swords\nใช้ตรรกะและเหตุผลนำทางค่ะ คำตัดสินใจของคุณวันนี้จะเฉียบขาด ยุติธรรม และแก้ปัญหาได้ตรงจุด"},
+
+    # --- Pentacles / เหรียญ (1_p - k_p) ---
+    {"file": "1_p.jpg", "text": "💰 Ace of Pentacles\nโอกาสทองมาแล้วค่ะ! มีเกณฑ์ได้เงิน ได้งานใหม่ หรือจุดเริ่มต้นที่มั่นคงและต่อยอดได้จริงในอนาคต"},
+    {"file": "2_p.jpg", "text": "💰 Two of Pentacles\nช่วงนี้ต้องหมุนเงินหรือบาลานซ์หลายเรื่องพร้อมกันค่ะ จัดลำดับความสำคัญดีๆ เดี๋ยวก็เอาอยู่ทั้งหมด"},
+    {"file": "3_p.jpg", "text": "💰 Three of Pentacles\nทำงานเป็นทีมเวิร์กแล้วปังมากค่ะ มีคนชื่นชมฝีมือและเปิดรับไอเดียของคุณ ลุยประสานงานได้เลย"},
+    {"file": "4_p.jpg", "text": "💰 Four of Pentacles\nเน้นเซฟไว้ก่อนค่ะวันนี้ วางแผนเก็บเงินหรือรักษาระดับความมั่นคงได้ดี แต่อย่าตึงกับตัวเองเกินไปนะ"},
+    {"file": "5_p.jpg", "text": "💰 Five of Pentacles\nช่วงนี้อาจรู้สึกเหนื่อยหรือขาดแคลนกำลังใจบ้าง อย่าเก็บไว้คนเดียวค่ะ ลองขอความช่วยเหลือจากคนที่ไว้ใจได้"},
+    {"file": "6_p.jpg", "text": "💰 Six of Pentacles\nความสมดุลของการให้และรับค่ะ วันนี้มีเกณฑ์ได้รับความช่วยเหลือ หรือได้แบ่งปันเรื่องดีๆ ให้คนรอบข้าง"},
+    {"file": "7_p.jpg", "text": "💰 Seven of Pentacles\nสิ่งที่ทำอยู่กำลังค่อยๆ เติบโตค่ะ อดทนรออีกนิดนะ ระหว่างนี้ลองทบทวนว่าอะไรควรไปต่อ อะไรควรปรับ"},
+    {"file": "8_p.jpg", "text": "💰 Eight of Pentacles\nโฟกัสและขยันสุดๆ ค่ะ ความใส่ใจในรายละเอียดของคุณวันนี้จะสร้างผลงานที่เนี๊ยบและทำเงินได้ในระยะยาว"},
+    {"file": "9_p.jpg", "text": "💰 Nine of Pentacles\nปังแบบพึ่งตัวเองได้ค่ะ! วันนี้เป็นจังหวะของการให้รางวัลตัวเอง ชื่นชมความสบายและผลลัพธ์ที่สร้างมา"},
+    {"file": "10_p.jpg", "text": "💰 Ten of Pentacles\nความมั่นคงระยะยาวกำลังมาค่ะ ทั้งเรื่องงาน การเงิน และครอบครัว ให้ความรู้สึกปลอดภัยและอุ่นใจสุดๆ"},
+    {"file": "p_p.jpg", "text": "💰 Page of Pentacles\nมีโอกาสใหม่ๆ ให้เรียนรู้หรือต่อยอดสร้างรายได้ค่ะ เริ่มจากสเตปเล็กๆ แต่มั่นคง รับรองไปได้ไกล"},
+    {"file": "kn_p.jpg", "text": "💰 Knight of Pentacles\nอาจจะเดินช้าหน่อยแต่ชัวร์มากค่ะ ความสม่ำเสมอของคุณวันนี้จะพาไปถึงเป้าหมายแบบไม่สะดุด"},
+    {"file": "q_p.jpg", "text": "💰 Queen of Pentacles\nดูแลจัดการทุกอย่างได้ลงตัวสุดๆ ค่ะ ทั้งเรื่องงาน เรื่องเงิน และความสบายใจของคนรอบตัว"},
+    {"file": "k_p.jpg", "text": "💰 King of Pentacles\nพลังงานความมั่งคั่งและมั่นคงเต็มเปี่ยมค่ะ วันนี้ตัดสินใจเรื่องเงินหรือธุรกิจได้เฉียบขาดและรอบคอบมาก"},
+]
+
+BOOKING_MESSAGE = (
+    "🔮 รายละเอียดแพ็กเกจดูดวง 0 to 22 Tarot\n"
+    "• 1 คำถาม: 30.-\n"
+    "• แบบละเอียด 4 คำถาม: 99.-\n"
+    "• เหมาเช็กโดยละเอียด: 199.-\n"
+    "• เช็กดวงรายปี: 299.-\n\n"
+    "📌 หมายเหตุ:\n"
+    "• แพ็กเกจจ่ายเงิน จะเป็นการเปิดไพ่และทำนายโดยแม่หมอ (คนจริง) เจาะลึกตรงตามคำถามของคุณ\n"
+    "• แพ็กเกจฟรี จะเป็นการสุ่มไพ่และคำแปลคร่าวๆ โดยระบบค่ะ\n\n"
+    "สนใจแพ็กเกจไหน พิมพ์ทิ้งไว้ได้เลยนะคะ เดี๋ยวแม่หมอเข้ามาตอบภายใน 24 ชม. ค่ะ ✨"
 )
-
-from cards import TAROT_CARDS, BOOKING_MESSAGE, DETAIL_MESSAGE
-
-load_dotenv()
-
-app = Flask(__name__)
-
-# ดึงค่าจาก Environment Variables บน Render
-LINE_CHANNEL_ACCESS_TOKEN = os.getenv("LINE_CHANNEL_ACCESS_TOKEN")
-LINE_CHANNEL_SECRET = os.getenv("LINE_CHANNEL_SECRET")
-ADMIN_USER_ID = os.getenv("ADMIN_USER_ID")
-GOOGLE_SHEET_WEBHOOK = os.getenv("GOOGLE_SHEET_WEBHOOK")
-BASE_URL = os.getenv("BASE_URL", "https://zero-22-tarot-project.onrender.com").rstrip("/")
-
-line_bot_api = LineBotApi(LINE_CHANNEL_ACCESS_TOKEN)
-handler = WebhookHandler(LINE_CHANNEL_SECRET)
-
-# คำปฏิเสธ (บอทจะเงียบ)
-NEGATIVE_WORDS = ["ไม่", "อย่า", "หยุด", "พอ", "ยกเลิก", "ไม่เอา", "ไม่ต้อง"]
-
-# คำทักทาย
-GREETING_KEYWORDS = ["สวัสดี", "หวัดดี", "ดีค่ะ", "ดีครับ", "hello", "hi", "ทัก"]
-GREETING_MESSAGE = (
-    "สวัสดีค่ะ ยินดีต้อนรับสู่ร้าน 0 to 22 Tarot ✨\n\n"
-    "🔮 พิมพ์ \"สุ่มไพ่\" หรือเลข 1-22 เพื่อสุ่มไพ่ประจำวันฟรี\n"
-    "📋 พิมพ์ \"รายละเอียด\" เพื่อดูว่าแต่ละแบบได้คำตอบยังไง\n"
-    "✨ พิมพ์ \"ราคา\" หรือ \"จองคิว\" เพื่อดูแพ็กเกจและแบบฟอร์มจอง\n\n"
-    "เลือกกดจากปุ่มด้านล่างได้เลยนะคะ"
+DETAIL_MESSAGE = (
+    "รายละเอียดรูปแบบการดูดวง | 0 to 22 Tarot ✨\n"
+    "ทุกรูปแบบเป็นการเปิดไพ่และเรียบเรียงคำทำนายโดยคนจริง (ส่งเป็นข้อความอ่านทวนได้ตลอด ไม่มีการโทร)\n\n"
+    "1️⃣ แบบสั้น / คำถามเดียว (เช่น 3 ใบ)\n"
+    "• เหมาะกับ: คำถามเจาะจงที่อยากรู้คำตอบไวๆ เช่น เขายังคิดถึงไหม, งานนี้จะผ่านไหม\n"
+    "• สิ่งที่จะได้รับ: รูปหน้าไพ่ + สรุปคำตอบตรงประเด็น อ่านง่าย จบในแชท\n\n"
+    "2️⃣ แบบเจาะลึก / วางผังใหญ่ (เช่น 10 ใบ)\n"
+    "• เหมาะกับ: ปัญหาซับซ้อนที่อยากเห็นภาพรวม ทั้งอดีต ปัจจุบัน แนวโน้ม และสิ่งที่ต้องระวัง\n"
+    "• สิ่งที่จะได้รับ: รูปหน้าไพ่ + คำทำนายแยกหัวข้อละเอียด + คำแนะนำเชิงปฏิบัติ\n\n"
+    "3️⃣ ไพ่สุ่มฟรีในแชท (พิมพ์เลข 1-22 หรือ \"สุ่มไพ่\")\n"
+    "• เหมาะกับ: เช็กพลังงานประจำวันขำๆ เป็นคำแปลอัตโนมัติคร่าวๆ ค่ะ\n\n"
+    "หากสนใจแบบไหน พิมพ์ \"จองคิว\" หรือ \"ราคา\" เพื่อดูแบบฟอร์มได้เลยนะคะ 🔮"
 )
-
-def notify_admin(title, user_name, detail):
-    """ส่งแจ้งเตือนเข้า LINE ส่วนตัวแม่หมอ และบันทึกลง Google Sheet (แท็บ คิวจอง)"""
-    # 1. ส่งแจ้งเตือนเข้า LINE ส่วนตัว
-    if ADMIN_USER_ID:
-        try:
-            msg = f"🔔 {title}\n👤 ลูกค้า: {user_name}\n📝 รายละเอียด:\n{detail}"
-            line_bot_api.push_message(ADMIN_USER_ID, TextSendMessage(text=msg))
-        except Exception as e:
-            app.logger.error(f"Admin Notify Error: {e}")
-
-    # 2. บันทึกลง Google Sheet
-    if GOOGLE_SHEET_WEBHOOK:
-        try:
-            payload = {
-                "user_name": user_name,
-                "type": title,
-                "detail": detail
-            }
-            requests.post(GOOGLE_SHEET_WEBHOOK, json=payload, timeout=5)
-        except Exception as e:
-            app.logger.error(f"Google Sheet Error: {e}")
-
-def get_main_quick_reply():
-    """ปุ่มเมนูหลักด้านล่างแชท"""
-    return QuickReply(items=[
-        QuickReplyButton(action=MessageAction(label="สุ่มไพ่ฟรี", text="สุ่มไพ่")),
-        QuickReplyButton(action=MessageAction(label="รายละเอียดแพ็กเกจ", text="รายละเอียด")),
-        QuickReplyButton(action=MessageAction(label="ดูราคา / จองคิว", text="ราคา")),
-    ])
-
-def get_user_display_name(user_id):
-    try:
-        profile = line_bot_api.get_profile(user_id)
-        return profile.display_name
-    except Exception:
-        return "ลูกค้า"
-
-@app.route("/", methods=["GET", "HEAD"])
-def health_check():
-    return "0 to 22 Tarot Bot is running!", 200
-
-@app.route("/img/<path:filename>")
-def serve_image(filename):
-    return send_from_directory("img", filename)
-
-@app.route("/callback", methods=["POST"])
-def callback():
-    signature = request.headers.get("X-Line-Signature", "")
-    body = request.get_data(as_text=True)
-
-    try:
-        handler.handle(body, signature)
-    except InvalidSignatureError:
-        abort(400)
-    except LineBotApiError as e:
-        app.logger.error(f"LINE API Error: {e}")
-
-    return "OK", 200
-
-@handler.add(MessageEvent, message=TextMessage)
-def handle_message(event):
-    user_msg = event.message.text.strip()
-    user_msg_lower = user_msg.lower()
-
-    # 1. ดักคำที่เกี่ยวกับการจองคิว/แจ้งโอน (แจ้งเตือนแม่หมอ + ลง Google Sheet)
-    booking_keywords = ["โอนแล้ว", "แจ้งโอน", "ส่งสลิป", "ชื่อเล่น", "แพ็กเกจ", "คอนเฟิร์มคิว"]
-    if any(word in user_msg for word in booking_keywords):
-        user_name = get_user_display_name(event.source.user_id)
-        notify_admin("มีข้อความจองคิว/แจ้งโอน!", user_name, user_msg)
-
-        reply_text = (
-            "ได้รับข้อมูลเรียบร้อยแล้วนะคะ ✨\n"
-            "แม่หมอได้รับแจ้งเตือนแล้ว เดี๋ยวเข้ามาตรวจสอบและคอนเฟิร์มคิวให้ภายใน 24 ชม. ค่ะ\n\n"
-            "หากมีคำถามเพิ่มเติม สามารถพิมพ์ทิ้งไว้ได้เลยนะคะ"
-        )
-        line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply_text))
-        return
-
-    # 2. ดักคำปฏิเสธ (บอทเงียบ)
-    if any(word in user_msg for word in NEGATIVE_WORDS):
-        return
-
-    # 3. ดักคำสอบถามรายละเอียดแพ็กเกจ
-    detail_keywords = ["รายละเอียด", "ต่างกันยังไง", "รีวิว", "ได้อะไรบ้าง", "อธิบาย", "ดูแบบไหนดี"]
-    if any(word in user_msg for word in detail_keywords):
-        line_bot_api.reply_message(
-            event.reply_token,
-            TextSendMessage(text=DETAIL_MESSAGE, quick_reply=get_main_quick_reply())
-        )
-        return
-
-    # 4. ดักคำขอดูราคา / จองคิว
-    if any(word in user_msg for word in ["ราคา", "จองคิว", "จอง", "เรทราคา", "คิว"]):
-        line_bot_api.reply_message(
-            event.reply_token,
-            TextSendMessage(text=BOOKING_MESSAGE, quick_reply=get_main_quick_reply())
-        )
-        return
-
-    # 5. สุ่มไพ่ (พิมพ์ "สุ่มไพ่" หรือเลข 1-22)
-    is_number_1_to_22 = user_msg.isdigit() and 1 <= int(user_msg) <= 22
-    if user_msg == "สุ่มไพ่" or is_number_1_to_22:
-        card = random.choice(TAROT_CARDS)
-        img_url = f"{BASE_URL}/img/{card['file']}"
-        text_reply = card["text"]
-
-        line_bot_api.reply_message(
-            event.reply_token,
-            [
-                ImageSendMessage(original_content_url=img_url, preview_image_url=img_url),
-                TextSendMessage(text=text_reply, quick_reply=get_main_quick_reply())
-            ]
-        )
-        return
-
-    # 6. คำทักทาย
-    if any(word in user_msg_lower for word in GREETING_KEYWORDS):
-        line_bot_api.reply_message(
-            event.reply_token,
-            TextSendMessage(text=GREETING_MESSAGE, quick_reply=get_main_quick_reply())
-        )
-        return
-
-@handler.add(MessageEvent, message=ImageMessage)
-def handle_image(event):
-    """ดักเวลามีลูกค้าส่งรูปภาพ (สลิปโอนเงิน)"""
-    user_name = get_user_display_name(event.source.user_id)
-    notify_admin(
-        "มีลูกค้าส่งรูปภาพ (อาจเป็นสลิปโอนเงิน)!",
-        user_name,
-        "กรุณาเข้าไปตรวจสอบรูปใน LINE OA Manager ค่ะ"
-    )
-    reply_text = "ได้รับรูปภาพแล้วนะคะ เดี๋ยวแม่หมอเข้ามาตรวจสอบให้ภายใน 24 ชม. ค่ะ ✨"
-    line_bot_api.reply_message(event.reply_token, TextSendMessage(text=reply_text))
-
-if __name__ == "__main__":
-    port = int(os.environ.get("PORT", 5000))
-    app.run(host="0.0.0.0", port=port)
